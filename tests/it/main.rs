@@ -1,0 +1,405 @@
+//! The contract's two promises: every data type survives a serde round trip,
+//! and every trait can be implemented and used behind `dyn`.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use cdrv::{
+    BalloonStats, BlockDevice, CpuClaim, DeviceAddress, DeviceClass, DeviceFacts, DeviceFilter,
+    Event, EventId, EventLog, ExecResult, GuestAgent, GuestBlock, GuestExec, GuestHealth, GuestOs,
+    HolderId, HostDevices, HostInstances, HostMemory, HostStorage, InstanceClass, InstanceId,
+    InstanceKind, InstanceSpec, InstanceState, LeaseId, MemoryClaim, MemoryFacts, Result,
+    SectorSize, Severity, ShutdownMode, Source, StopMode, Subject, Timestamp, TraceId,
+};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::json;
+
+fn round_trip<T>(value: &T) -> T
+where
+    T: Serialize + DeserializeOwned,
+{
+    let text = serde_json::to_string(value).expect("serialise");
+    serde_json::from_str(&text).expect("deserialise")
+}
+
+fn address() -> DeviceAddress {
+    DeviceAddress {
+        domain: 0,
+        bus: 3,
+        slot: 0,
+        function: 0,
+    }
+}
+
+fn disk() -> BlockDevice {
+    BlockDevice {
+        path: PathBuf::from("/dev/zvol/example/instance-1"),
+        serial: Some("synthetic-0001".to_owned()),
+        sector: SectorSize::FOUR_KN,
+        read_only: false,
+    }
+}
+
+fn spec() -> InstanceSpec {
+    InstanceSpec {
+        id: InstanceId::from("example-gpu-vm"),
+        kind: InstanceKind::Vm,
+        guest_os: GuestOs::Windows,
+        memory: MemoryClaim::fixed(24 * 1024),
+        cpu: CpuClaim { quota_cores: 6.0 },
+        class: InstanceClass::Desktop,
+        devices: vec![address()],
+        disks: vec![disk()],
+    }
+}
+
+#[test]
+fn identifiers_and_timestamps_round_trip() {
+    assert_eq!(
+        round_trip(&InstanceId::from("example")),
+        InstanceId::from("example")
+    );
+    assert_eq!(round_trip(&HolderId::from("gpu")), HolderId::from("gpu"));
+    assert_eq!(
+        round_trip(&LeaseId::from("lease-1")),
+        LeaseId::from("lease-1")
+    );
+    assert_eq!(
+        round_trip(&Timestamp::from_secs(1_700_000_000)),
+        Timestamp::from_millis(1_700_000_000_000)
+    );
+}
+
+#[test]
+fn instance_spec_round_trips_with_its_disk_and_device() {
+    let spec = round_trip(&spec());
+    assert_eq!(spec, self::spec());
+    assert!(spec.disks[0].sector.is_four_kn());
+}
+
+#[test]
+fn every_enum_variant_round_trips() {
+    for state in [
+        InstanceState::Defined,
+        InstanceState::Starting,
+        InstanceState::Running,
+        InstanceState::Stopping,
+        InstanceState::Stopped,
+        InstanceState::Failed("synthetic failure".to_owned()),
+    ] {
+        assert_eq!(round_trip(&state), state);
+    }
+    for class in [
+        InstanceClass::Dev,
+        InstanceClass::Desktop,
+        InstanceClass::Ci,
+        InstanceClass::Office,
+    ] {
+        assert_eq!(round_trip(&class), class);
+    }
+    for os in [
+        GuestOs::Linux,
+        GuestOs::FreeBsd,
+        GuestOs::MacOs,
+        GuestOs::Windows,
+    ] {
+        assert_eq!(round_trip(&os), os);
+    }
+    for kind in [
+        InstanceKind::Vm,
+        InstanceKind::Container,
+        InstanceKind::Jail,
+    ] {
+        assert_eq!(round_trip(&kind), kind);
+    }
+    for class in [
+        DeviceClass::Gpu,
+        DeviceClass::Audio,
+        DeviceClass::Usb,
+        DeviceClass::Network,
+        DeviceClass::Other,
+    ] {
+        assert_eq!(round_trip(&class), class);
+    }
+    for mode in [StopMode::Clean, StopMode::Hibernate] {
+        assert_eq!(round_trip(&mode), mode);
+    }
+    for mode in [ShutdownMode::PowerOff, ShutdownMode::Reboot] {
+        assert_eq!(round_trip(&mode), mode);
+    }
+    for source in [
+        Source::Cdct,
+        Source::Cwld,
+        Source::Cdsk,
+        Source::Clnx,
+        Source::Cbsd,
+        Source::Cdwn,
+        Source::Cwnt,
+    ] {
+        assert_eq!(round_trip(&source), source);
+    }
+    for severity in [Severity::Info, Severity::Warn, Severity::Error] {
+        assert_eq!(round_trip(&severity), severity);
+    }
+}
+
+#[test]
+fn facts_and_guest_payloads_round_trip() {
+    let facts = DeviceFacts {
+        name: "example-gpu".to_owned(),
+        address: Some(address()),
+        vendor: Some("synthetic-vendor".to_owned()),
+        class: DeviceClass::Gpu,
+        iommu_group: Some(14),
+        driver: Some("vfio-pci".to_owned()),
+    };
+    assert_eq!(round_trip(&facts), facts);
+
+    let memory = MemoryFacts {
+        available_mib: 40_960,
+        evictable_arc_mib: 8_192,
+        pressure_full_avg10: 1.5,
+    };
+    assert_eq!(round_trip(&memory), memory);
+    assert_eq!(memory.headroom_mib(), 49_152);
+
+    let stats = BalloonStats {
+        target_mib: 8_192,
+        actual_mib: Some(7_936),
+        free_pages: Some(12_345),
+    };
+    assert_eq!(round_trip(&stats), stats);
+
+    let health = GuestHealth {
+        ready: true,
+        clock_synchronised: true,
+        booted_at: Some(Timestamp::from_secs(1_700_000_000)),
+        agent_version: Some("0.0.0-test".to_owned()),
+    };
+    assert_eq!(round_trip(&health), health);
+
+    let exec = GuestExec {
+        program: "true".to_owned(),
+        args: vec!["--synthetic".to_owned()],
+        timeout: Duration::from_secs(5),
+    };
+    assert_eq!(round_trip(&exec), exec);
+
+    let result = ExecResult {
+        status: 0,
+        stdout: b"synthetic".to_vec(),
+        stderr: Vec::new(),
+    };
+    assert_eq!(round_trip(&result), result);
+
+    let filter = DeviceFilter {
+        class: Some(DeviceClass::Gpu),
+        name: None,
+    };
+    assert_eq!(round_trip(&filter), filter);
+}
+
+#[test]
+fn the_event_envelope_round_trips_and_assigns_monotonic_sequences() {
+    let mut log = EventLog::new("synthetic-host", Source::Cdct, 7);
+    let event = log.emit(
+        Timestamp::from_secs(1_700_000_000),
+        "admission.granted",
+        Subject::Holder(HolderId::from("gpu")),
+        Severity::Info,
+        json!({"instance": "example-gpu-vm"}),
+    );
+    assert_eq!(event.seq, 7);
+    assert_eq!(event.id, EventId("synthetic-host/7".to_owned()));
+    assert_eq!(log.next_seq(), 8);
+    assert_eq!(round_trip(&event), event);
+
+    let second = EventLog::with_trace(
+        log.emit(
+            Timestamp::from_secs(1_700_000_001),
+            "holder.released",
+            Subject::Instance(InstanceId::from("example-gpu-vm")),
+            Severity::Warn,
+            json!({"reason": "reconciled"}),
+        ),
+        "switch-1",
+    );
+    assert_eq!(second.seq, 8);
+    assert_eq!(second.trace, Some(TraceId("switch-1".to_owned())));
+    let decoded: Event = round_trip(&second);
+    assert_eq!(decoded, second);
+}
+
+/// A minimal driver used only to prove the interfaces are usable behind `dyn`.
+struct FakeDriver {
+    state: InstanceState,
+}
+
+impl HostInstances for FakeDriver {
+    fn list(&self) -> Result<Vec<(InstanceId, InstanceState)>> {
+        Ok(vec![(InstanceId::from("example"), self.state.clone())])
+    }
+
+    fn define(&self, _spec: &InstanceSpec) -> Result<()> {
+        Ok(())
+    }
+
+    fn start(&self, _id: &InstanceId) -> Result<()> {
+        Ok(())
+    }
+
+    fn stop(&self, _id: &InstanceId, mode: StopMode) -> Result<()> {
+        if mode == StopMode::Hibernate {
+            return Err("synthetic driver never hibernates".into());
+        }
+        Ok(())
+    }
+
+    fn destroy(&self, _id: &InstanceId) -> Result<()> {
+        Ok(())
+    }
+
+    fn state(&self, _id: &InstanceId) -> Result<InstanceState> {
+        Ok(self.state.clone())
+    }
+
+    fn events(&self) -> Result<cdrv::EventStream> {
+        Ok(Box::new(std::iter::empty()))
+    }
+}
+
+impl HostDevices for FakeDriver {
+    fn enumerate(&self, _filter: DeviceFilter) -> Result<Vec<DeviceFacts>> {
+        Ok(vec![DeviceFacts {
+            name: "example-gpu".to_owned(),
+            address: Some(address()),
+            vendor: None,
+            class: DeviceClass::Gpu,
+            iommu_group: Some(14),
+            driver: Some("vfio-pci".to_owned()),
+        }])
+    }
+
+    fn bind_passthrough(&self, _dev: &DeviceAddress) -> Result<()> {
+        Ok(())
+    }
+
+    fn unbind_passthrough(&self, _dev: &DeviceAddress) -> Result<()> {
+        Ok(())
+    }
+
+    fn reset(&self, _dev: &DeviceAddress) -> Result<()> {
+        Ok(())
+    }
+}
+
+impl HostMemory for FakeDriver {
+    fn facts(&self) -> Result<MemoryFacts> {
+        Ok(MemoryFacts {
+            available_mib: 40_960,
+            evictable_arc_mib: 0,
+            pressure_full_avg10: 0.0,
+        })
+    }
+
+    fn set_balloon(&self, _id: &InstanceId, _target_mib: u64) -> Result<()> {
+        Ok(())
+    }
+
+    fn balloon_stats(&self, _id: &InstanceId) -> Result<BalloonStats> {
+        Ok(BalloonStats {
+            target_mib: 0,
+            actual_mib: None,
+            free_pages: None,
+        })
+    }
+}
+
+impl HostStorage for FakeDriver {
+    fn attach(&self, _id: &InstanceId, disk: &BlockDevice) -> Result<()> {
+        if !disk.sector.is_four_kn() {
+            return Err("synthetic driver refuses non-4Kn".into());
+        }
+        Ok(())
+    }
+
+    fn detach(&self, _id: &InstanceId, _disk: &BlockDevice) -> Result<()> {
+        Ok(())
+    }
+}
+
+impl GuestAgent for FakeDriver {
+    fn health(&self) -> Result<GuestHealth> {
+        Ok(GuestHealth {
+            ready: true,
+            clock_synchronised: true,
+            booted_at: None,
+            agent_version: None,
+        })
+    }
+
+    fn shutdown(&self, _mode: ShutdownMode) -> Result<()> {
+        Ok(())
+    }
+
+    fn exec(&self, _req: &GuestExec) -> Result<ExecResult> {
+        Ok(ExecResult {
+            status: 0,
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        })
+    }
+
+    fn free_page_reporting(&self, _enable: bool) -> Result<()> {
+        Ok(())
+    }
+}
+
+impl GuestBlock for FakeDriver {
+    fn sector_sizes(&self, _disk: &BlockDevice) -> Result<SectorSize> {
+        Ok(SectorSize::FOUR_KN)
+    }
+}
+
+fn use_every_trait(
+    host: &dyn HostInstances,
+    devices: &dyn HostDevices,
+    memory: &dyn HostMemory,
+    storage: &dyn HostStorage,
+    agent: &dyn GuestAgent,
+    block: &dyn GuestBlock,
+) -> usize {
+    let instances = host.list().expect("list");
+    let found = devices.enumerate(DeviceFilter::all()).expect("enumerate");
+    let _ = memory.facts().expect("facts");
+    storage.attach(&instances[0].0, &disk()).expect("attach");
+    let _ = agent.health().expect("health");
+    let _ = block.sector_sizes(&disk()).expect("sectors");
+    let _ = host.events().expect("events").count();
+    instances.len() + found.len()
+}
+
+#[test]
+fn every_trait_is_object_safe_and_usable_behind_dyn() {
+    let fake = FakeDriver {
+        state: InstanceState::Running,
+    };
+    assert_eq!(use_every_trait(&fake, &fake, &fake, &fake, &fake, &fake), 2);
+
+    let host: Box<dyn HostInstances> = Box::new(FakeDriver {
+        state: InstanceState::Stopped,
+    });
+    assert_eq!(
+        host.state(&InstanceId::from("example")).expect("state"),
+        InstanceState::Stopped
+    );
+    assert!(
+        host.stop(&InstanceId::from("example"), StopMode::Hibernate)
+            .is_err()
+    );
+    assert!(
+        host.stop(&InstanceId::from("example"), StopMode::Clean)
+            .is_ok()
+    );
+}

@@ -1,0 +1,106 @@
+//! The host-side and guest-side interfaces every OS driver implements.
+//!
+//! All methods take `&self` and have no generic parameters, so each trait is
+//! object safe: a caller can hold `Box<dyn HostDevices>` for whichever driver
+//! the host needs.
+
+use crate::event::Event;
+use crate::types::{
+    BalloonStats, BlockDevice, DeviceAddress, DeviceFacts, DeviceFilter, ExecResult, GuestExec,
+    GuestHealth, InstanceId, InstanceSpec, InstanceState, MemoryFacts, SectorSize, ShutdownMode,
+    StopMode,
+};
+
+/// The error type every driver method returns.
+pub type Error = Box<dyn std::error::Error + Send + Sync>;
+
+/// The result type every driver method returns.
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Events pushed by a driver as they happen.
+pub type EventStream = Box<dyn Iterator<Item = Event> + Send>;
+
+/// Lifecycle of VMs, containers and jails on this host.
+pub trait HostInstances {
+    /// Every instance this driver owns, with its observed state.
+    fn list(&self) -> Result<Vec<(InstanceId, InstanceState)>>;
+
+    /// Define an instance from a spec; idempotent, never starts it.
+    fn define(&self, spec: &InstanceSpec) -> Result<()>;
+
+    /// Start a defined instance and return once it is starting, not ready.
+    fn start(&self, id: &InstanceId) -> Result<()>;
+
+    /// Ask the guest to stop cleanly; never a destroy.
+    fn stop(&self, id: &InstanceId, mode: StopMode) -> Result<()>;
+
+    /// Force an instance off only when a clean stop failed and a human or
+    /// policy said so.
+    fn destroy(&self, id: &InstanceId) -> Result<()>;
+
+    /// Observe the current state.
+    fn state(&self, id: &InstanceId) -> Result<InstanceState>;
+
+    /// Lifecycle events as they happen; drivers push, callers never poll.
+    fn events(&self) -> Result<EventStream>;
+}
+
+/// Devices this host can hand out exclusively.
+pub trait HostDevices {
+    /// The devices matching a filter, with IOMMU group and current driver.
+    fn enumerate(&self, filter: DeviceFilter) -> Result<Vec<DeviceFacts>>;
+
+    /// Bind a device (or its whole IOMMU group) to the passthrough driver.
+    fn bind_passthrough(&self, dev: &DeviceAddress) -> Result<()>;
+
+    /// Return a device to its normal host driver, in the platform's safe order.
+    fn unbind_passthrough(&self, dev: &DeviceAddress) -> Result<()>;
+
+    /// Reset a device after a guest released it; a failure is reported, never
+    /// retried blindly.
+    fn reset(&self, dev: &DeviceAddress) -> Result<()>;
+}
+
+/// Memory control and reporting for one host.
+pub trait HostMemory {
+    /// The facts an admission decision may use.
+    fn facts(&self) -> Result<MemoryFacts>;
+
+    /// Move an instance's balloon target; only for a class whose spec allows
+    /// ballooning.
+    fn set_balloon(&self, id: &InstanceId, target_mib: u64) -> Result<()>;
+
+    /// Current balloon and free-page figures for an instance.
+    fn balloon_stats(&self, id: &InstanceId) -> Result<BalloonStats>;
+}
+
+/// Disks attached to instances.
+pub trait HostStorage {
+    /// Attach an existing 4Kn block device; refuse anything else.
+    fn attach(&self, id: &InstanceId, disk: &BlockDevice) -> Result<()>;
+
+    /// Detach a disk the guest no longer holds.
+    fn detach(&self, id: &InstanceId, disk: &BlockDevice) -> Result<()>;
+}
+
+/// The guest agent every OS driver must provide; the transport is the driver's
+/// choice.
+pub trait GuestAgent {
+    /// Answer with the guest's health, clock and boot facts.
+    fn health(&self) -> Result<GuestHealth>;
+
+    /// Shut the guest down cleanly; the only stop path for a desktop.
+    fn shutdown(&self, mode: ShutdownMode) -> Result<()>;
+
+    /// Run a command as the job account; implemented for the CI class only.
+    fn exec(&self, req: &GuestExec) -> Result<ExecResult>;
+
+    /// Enable or disable free-page reporting where the OS supports it.
+    fn free_page_reporting(&self, enable: bool) -> Result<()>;
+}
+
+/// Facts only the guest can report, used for 4Kn and class conformance checks.
+pub trait GuestBlock {
+    /// The sector sizes the guest actually sees for a disk.
+    fn sector_sizes(&self, disk: &BlockDevice) -> Result<SectorSize>;
+}
