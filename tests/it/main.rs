@@ -238,8 +238,10 @@ fn facts_and_guest_payloads_round_trip() {
         program: "true".to_owned(),
         args: vec!["--synthetic".to_owned()],
         timeout: Duration::from_secs(5),
+        stdin: Some(b"synthetic-secret".to_vec()),
     };
     assert_eq!(round_trip(&exec), exec);
+    assert!(!format!("{exec:?}").contains("synthetic-secret"));
 
     let result = ExecResult {
         status: 0,
@@ -533,6 +535,7 @@ fn a_streamed_exec_delivers_chunks_and_a_break_cancels_it() {
         program: "job".to_owned(),
         args: Vec::new(),
         timeout: Duration::from_secs(5),
+        stdin: None,
     };
     let mut seen = Vec::new();
     let all = agent

@@ -492,7 +492,7 @@ impl InstanceState {
 }
 
 /// A guest command, used by the CI class only; desktops never expose exec.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GuestExec {
     /// The program to run inside the guest.
     pub program: String,
@@ -500,6 +500,22 @@ pub struct GuestExec {
     pub args: Vec<String>,
     /// How long it may run before the driver reports a timeout.
     pub timeout: Duration,
+    /// Bytes for the command's standard input, written once and then closed.
+    /// This is how a credential reaches a guest job: never in `args`, which
+    /// any process list shows. `Debug` hides it.
+    #[serde(default)]
+    pub stdin: Option<Vec<u8>>,
+}
+
+impl fmt::Debug for GuestExec {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GuestExec")
+            .field("program", &self.program)
+            .field("args", &self.args)
+            .field("timeout", &self.timeout)
+            .field("stdin", &self.stdin.as_ref().map(|_| "<hidden>"))
+            .finish()
+    }
 }
 
 /// The result of a guest command, including the exit status the job sees.
