@@ -88,6 +88,16 @@ pub trait HostGpu {
 
     /// Move Sunshine to the kernel that now holds the card.
     fn sunshine_follows(&self, kernel: &KernelOwner) -> Result<()>;
+
+    /// Restart the platform's GPU device plugin on this host.
+    ///
+    /// A plugin whose registration with the node agent is lost (the card's
+    /// resources read zero while it runs, for example after the card came back
+    /// from a guest) never registers again by itself; a fresh process does.
+    /// A driver without a device plugin answers an error.
+    fn restart_device_plugin(&self) -> Result<()> {
+        Err("this host has no GPU device plugin to restart".into())
+    }
 }
 
 /// Memory control and reporting for one host.

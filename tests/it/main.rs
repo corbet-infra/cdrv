@@ -565,3 +565,14 @@ fn a_streamed_exec_delivers_chunks_and_a_break_cancels_it() {
     assert_eq!(cancelled, ExecOutcome::Cancelled);
     assert_eq!(count, 1, "the driver stops pushing after a break");
 }
+
+#[test]
+fn a_host_driver_without_a_device_plugin_refuses_the_restart() {
+    let driver = FakeDriver {
+        state: InstanceState::Stopped,
+    };
+    let error = driver
+        .restart_device_plugin()
+        .expect_err("the default has no plugin to restart");
+    assert!(error.to_string().contains("device plugin"), "{error}");
+}
