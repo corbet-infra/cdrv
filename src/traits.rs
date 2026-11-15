@@ -5,10 +5,12 @@
 //! the host needs.
 
 use crate::event::Event;
+use std::ops::ControlFlow;
+
 use crate::types::{
-    BalloonStats, BlockDevice, DeviceAddress, DeviceFacts, DeviceFilter, ExecResult, GpuLadder,
-    GuestExec, GuestHealth, InstanceId, InstanceSpec, InstanceState, KernelOwner, MemoryFacts,
-    SectorSize, ShutdownMode, StopMode,
+    BalloonStats, BlockDevice, DeviceAddress, DeviceFacts, DeviceFilter, ExecChunk, ExecOutcome,
+    ExecResult, GpuLadder, GuestExec, GuestHealth, InstanceId, InstanceSpec, InstanceState,
+    KernelOwner, MemoryFacts, SectorSize, ShutdownMode, StopMode,
 };
 
 /// The error type every driver method returns.
@@ -93,6 +95,17 @@ pub trait HostMemory {
     fn balloon_stats(&self, id: &InstanceId) -> Result<BalloonStats>;
 }
 
+/// Return an instance's disk to its clean state.
+///
+/// Which dataset, base image or save image belongs to an instance is the
+/// storage driver's own deployment data; the contract carries only the
+/// instance. The reset removes nothing but the instance's own disk state and
+/// never touches a base image.
+pub trait DiskReset {
+    /// Reset the instance's disk to its clean snapshot.
+    fn reset_to_clean(&self, instance: &InstanceId) -> Result<()>;
+}
+
 /// Disks attached to instances.
 pub trait HostStorage {
     /// Attach an existing 4Kn block device; refuse anything else.
@@ -113,6 +126,19 @@ pub trait GuestAgent {
 
     /// Run a command as the job account; implemented for the CI class only.
     fn exec(&self, req: &GuestExec) -> Result<ExecResult>;
+
+    /// Run a command and hand its output to `sink` as the guest produces it.
+    ///
+    /// The driver pushes each chunk; it never polls the caller. When `sink`
+    /// returns [`ControlFlow::Break`] the driver ends the command and answers
+    /// [`ExecOutcome::Cancelled`]; this is how a cancel line reaches a job
+    /// inside a VM while it is still running. Implemented for the CI class
+    /// only, like [`Self::exec`].
+    fn exec_stream(
+        &self,
+        req: &GuestExec,
+        sink: &mut dyn FnMut(ExecChunk) -> ControlFlow<()>,
+    ) -> Result<ExecOutcome>;
 
     /// Enable or disable free-page reporting where the OS supports it.
     fn free_page_reporting(&self, enable: bool) -> Result<()>;

@@ -1,16 +1,17 @@
 //! The contract's two promises: every data type survives a serde round trip,
 //! and every trait can be implemented and used behind `dyn`.
 
+use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use cdrv::{
     BalloonStats, BlockDevice, CpuClaim, DeviceAddress, DeviceClass, DeviceFacts, DeviceFilter,
-    Event, EventId, EventLog, ExecResult, GpuLadder, GuestAgent, GuestBlock, GuestExec,
-    GuestHealth, GuestOs, HolderId, HostDevices, HostGpu, HostInstances, HostMemory, HostStorage,
-    InstanceClass, InstanceId, InstanceKind, InstanceSpec, InstanceState, KernelOwner, LeaseId,
-    MemoryClaim, MemoryFacts, Result, SectorSize, Severity, ShutdownMode, Source, StopMode,
-    Subject, Timestamp, TraceId,
+    Event, EventId, EventLog, ExecChunk, ExecOutcome, ExecResult, ExecStream, GpuLadder,
+    GuestAgent, GuestBlock, GuestExec, GuestHealth, GuestOs, HolderId, HostDevices, HostGpu,
+    HostInstances, HostMemory, HostStorage, InstanceClass, InstanceId, InstanceKind, InstanceSpec,
+    InstanceState, KernelOwner, LeaseId, MemoryClaim, MemoryFacts, Nic, Result, SectorSize,
+    Severity, ShutdownMode, Smbios, Source, StopMode, Subject, Timestamp, TraceId,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -49,6 +50,21 @@ fn spec() -> InstanceSpec {
         guest_os: GuestOs::Windows,
         memory: MemoryClaim::fixed(24 * 1024),
         cpu: CpuClaim { quota_cores: 6.0 },
+        vcpus: Some(8),
+        nic: Some(Nic {
+            mac: "02:00:00:00:00:01".to_owned(),
+            model: None,
+        }),
+        console: true,
+        identity: Some(Smbios {
+            manufacturer: "Example".to_owned(),
+            product: "Example Product".to_owned(),
+            version: "1".to_owned(),
+            system_uuid: None,
+            board_manufacturer: None,
+            board_product: None,
+            board_version: None,
+        }),
         class: InstanceClass::Desktop,
         devices: vec![address()],
         disks: vec![disk()],
@@ -86,6 +102,7 @@ fn every_enum_variant_round_trips() {
         InstanceState::Starting,
         InstanceState::Running,
         InstanceState::Stopping,
+        InstanceState::Paused,
         InstanceState::Stopped,
         InstanceState::Failed("synthetic failure".to_owned()),
     ] {
@@ -184,6 +201,7 @@ fn the_kernel_owner_and_the_ladder_read_as_the_platform_names_them() {
 #[test]
 fn facts_and_guest_payloads_round_trip() {
     let facts = DeviceFacts {
+        bar0_bytes: Some(1 << 34),
         name: "example-gpu".to_owned(),
         address: Some(address()),
         vendor: Some("synthetic-vendor".to_owned()),
@@ -309,6 +327,7 @@ impl HostInstances for FakeDriver {
 impl HostDevices for FakeDriver {
     fn enumerate(&self, _filter: DeviceFilter) -> Result<Vec<DeviceFacts>> {
         Ok(vec![DeviceFacts {
+            bar0_bytes: None,
             name: "example-gpu".to_owned(),
             address: Some(address()),
             vendor: None,
@@ -405,6 +424,23 @@ impl GuestAgent for FakeDriver {
         })
     }
 
+    fn exec_stream(
+        &self,
+        _req: &GuestExec,
+        sink: &mut dyn FnMut(ExecChunk) -> ControlFlow<()>,
+    ) -> Result<ExecOutcome> {
+        for line in ["one", "two", "three"] {
+            let chunk = ExecChunk {
+                stream: ExecStream::Stdout,
+                bytes: line.as_bytes().to_vec(),
+            };
+            if sink(chunk).is_break() {
+                return Ok(ExecOutcome::Cancelled);
+            }
+        }
+        Ok(ExecOutcome::Exited(0))
+    }
+
     fn free_page_reporting(&self, _enable: bool) -> Result<()> {
         Ok(())
     }
@@ -466,4 +502,55 @@ fn every_trait_is_object_safe_and_usable_behind_dyn() {
         host.stop(&InstanceId::from("example"), StopMode::Clean)
             .is_ok()
     );
+}
+
+#[test]
+fn a_paused_instance_still_holds_its_resources() {
+    assert!(InstanceState::Paused.is_live());
+    assert!(!InstanceState::Stopped.is_live());
+}
+
+#[test]
+fn an_old_spec_without_the_new_fields_still_reads() {
+    let mut value = serde_json::to_value(spec()).unwrap();
+    let object = value.as_object_mut().unwrap();
+    for key in ["vcpus", "nic", "console", "identity"] {
+        object.remove(key);
+    }
+    let old: InstanceSpec = serde_json::from_value(value).unwrap();
+    assert_eq!(old.vcpus, None);
+    assert_eq!(old.nic, None);
+    assert!(!old.console);
+    assert_eq!(old.identity, None);
+}
+
+#[test]
+fn a_streamed_exec_delivers_chunks_and_a_break_cancels_it() {
+    let agent: Box<dyn GuestAgent> = Box::new(FakeDriver {
+        state: InstanceState::Running,
+    });
+    let request = GuestExec {
+        program: "job".to_owned(),
+        args: Vec::new(),
+        timeout: Duration::from_secs(5),
+    };
+    let mut seen = Vec::new();
+    let all = agent
+        .exec_stream(&request, &mut |chunk| {
+            seen.push(chunk.bytes);
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+    assert_eq!(all, ExecOutcome::Exited(0));
+    assert_eq!(seen.len(), 3);
+
+    let mut count = 0;
+    let cancelled = agent
+        .exec_stream(&request, &mut |_| {
+            count += 1;
+            ControlFlow::Break(())
+        })
+        .unwrap();
+    assert_eq!(cancelled, ExecOutcome::Cancelled);
+    assert_eq!(count, 1, "the driver stops pushing after a break");
 }

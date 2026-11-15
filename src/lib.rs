@@ -24,12 +24,12 @@ pub mod types;
 
 pub use event::{Event, EventId, EventLog, Severity, Source, Subject, TraceId};
 pub use traits::{
-    Error, EventStream, GuestAgent, GuestBlock, HostDevices, HostGpu, HostInstances, HostMemory,
-    HostStorage, Result,
+    DiskReset, Error, EventStream, GuestAgent, GuestBlock, HostDevices, HostGpu, HostInstances,
+    HostMemory, HostStorage, Result,
 };
 pub use types::{
     BalloonStats, BlockDevice, CpuClaim, DeviceAddress, DeviceClass, DeviceFacts, DeviceFilter,
-    ExecResult, GpuLadder, GuestExec, GuestHealth, GuestOs, HolderId, InstanceClass, InstanceId,
-    InstanceKind, InstanceSpec, InstanceState, KernelOwner, LeaseId, MemoryClaim, MemoryFacts,
-    SectorSize, ShutdownMode, StopMode, Timestamp,
+    ExecChunk, ExecOutcome, ExecResult, ExecStream, GpuLadder, GuestExec, GuestHealth, GuestOs,
+    HolderId, InstanceClass, InstanceId, InstanceKind, InstanceSpec, InstanceState, KernelOwner,
+    LeaseId, MemoryClaim, MemoryFacts, Nic, SectorSize, ShutdownMode, Smbios, StopMode, Timestamp,
 };

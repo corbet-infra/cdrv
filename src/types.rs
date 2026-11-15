@@ -312,6 +312,11 @@ pub struct DeviceFacts {
     pub iommu_group: Option<u32>,
     /// The driver bound on the host right now, if any.
     pub driver: Option<String>,
+    /// The size in bytes of the device's first BAR, when the driver can read
+    /// it. A fact, not a policy: whether it is a resizable-BAR window is the
+    /// caller's decision.
+    #[serde(default)]
+    pub bar0_bytes: Option<u64>,
 }
 
 /// A memory request or grant, in MiB.
@@ -403,6 +408,55 @@ pub struct InstanceSpec {
     pub devices: Vec<DeviceAddress>,
     /// Disks attached to this instance.
     pub disks: Vec<BlockDevice>,
+    /// The virtual CPU count; `None` lets the driver choose. Topology, never
+    /// an admission criterion.
+    #[serde(default)]
+    pub vcpus: Option<u32>,
+    /// The guest's network interface, when it has one.
+    #[serde(default)]
+    pub nic: Option<Nic>,
+    /// Whether the instance exposes a local graphical console. The driver
+    /// decides where it lives on the host.
+    #[serde(default)]
+    pub console: bool,
+    /// The firmware identity the guest is frozen to, when it must be.
+    #[serde(default)]
+    pub identity: Option<Smbios>,
+}
+
+/// A guest network interface.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Nic {
+    /// The MAC address the guest sees.
+    pub mac: String,
+    /// The device model by the driver's own name; `None` selects the driver's
+    /// default for the guest OS.
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
+/// The firmware (SMBIOS) identity an instance presents. A deployment fact
+/// supplied by the private instance definition, never defaulted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Smbios {
+    /// The system manufacturer string.
+    pub manufacturer: String,
+    /// The system product string.
+    pub product: String,
+    /// The system version string.
+    pub version: String,
+    /// The optional system UUID.
+    #[serde(default)]
+    pub system_uuid: Option<String>,
+    /// The optional board manufacturer.
+    #[serde(default)]
+    pub board_manufacturer: Option<String>,
+    /// The optional board product.
+    #[serde(default)]
+    pub board_product: Option<String>,
+    /// The optional board version.
+    #[serde(default)]
+    pub board_version: Option<String>,
 }
 
 /// The state `cwld` and `cdct` see; drivers never invent states outside this
@@ -418,6 +472,8 @@ pub enum InstanceState {
     Running,
     /// Stopping cleanly.
     Stopping,
+    /// Suspended with its resources still held (guest paused, not stopped).
+    Paused,
     /// Stopped.
     Stopped,
     /// Failed, with the driver's reason.
@@ -428,7 +484,10 @@ impl InstanceState {
     /// Whether the instance currently holds the resources it was granted.
     #[must_use]
     pub fn is_live(&self) -> bool {
-        matches!(self, Self::Starting | Self::Running | Self::Stopping)
+        matches!(
+            self,
+            Self::Starting | Self::Running | Self::Stopping | Self::Paused
+        )
     }
 }
 
@@ -452,6 +511,37 @@ pub struct ExecResult {
     pub stdout: Vec<u8>,
     /// Standard error bytes.
     pub stderr: Vec<u8>,
+}
+
+/// Which output stream a streamed chunk belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExecStream {
+    /// Standard output.
+    Stdout,
+    /// Standard error.
+    Stderr,
+}
+
+/// A piece of guest command output, delivered as the guest produces it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExecChunk {
+    /// The stream the bytes came from.
+    pub stream: ExecStream,
+    /// The bytes.
+    pub bytes: Vec<u8>,
+}
+
+/// How a streamed guest command ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExecOutcome {
+    /// The command exited with this status.
+    Exited(i32),
+    /// The caller's sink asked to stop and the driver ended the command.
+    Cancelled,
+    /// The command outlived its timeout and the driver ended it.
+    TimedOut,
 }
 
 /// One balloon or free-page reading; `actual_mib` is what the host holds, not
