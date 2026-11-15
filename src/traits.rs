@@ -69,14 +69,22 @@ pub trait HostDevices {
 /// This is not device passthrough (that is [`HostDevices`]): a tenant is a pod
 /// or the desktop session, named as the platform names it.
 pub trait HostGpu {
+    /// How many replicas the tenant runs right now (1 for the desktop session).
+    ///
+    /// A restore needs this number, and only the platform knows it: read it
+    /// BEFORE [`Self::stop_tenant`] and record it durably, or a crash after the
+    /// stop restores one replica instead of the original count.
+    fn tenant_replicas(&self, tenant: &str, ladder: GpuLadder) -> Result<u32>;
+
     /// Take one host tenant off the card.
     ///
     /// A pod is scaled to zero; the desktop session keeps running and only
     /// releases the card, as the GPU platform requires.
     fn stop_tenant(&self, tenant: &str, ladder: GpuLadder) -> Result<()>;
 
-    /// Return one host tenant to the card, at its ladder rung.
-    fn start_tenant(&self, tenant: &str, ladder: GpuLadder) -> Result<()>;
+    /// Return one host tenant to the card, at its ladder rung and with the
+    /// replica count [`Self::tenant_replicas`] reported before the stop.
+    fn start_tenant(&self, tenant: &str, ladder: GpuLadder, replicas: u32) -> Result<()>;
 
     /// Move Sunshine to the kernel that now holds the card.
     fn sunshine_follows(&self, kernel: &KernelOwner) -> Result<()>;

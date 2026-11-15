@@ -357,7 +357,11 @@ impl HostGpu for FakeDriver {
         Ok(())
     }
 
-    fn start_tenant(&self, _tenant: &str, _ladder: GpuLadder) -> Result<()> {
+    fn tenant_replicas(&self, _tenant: &str, _ladder: GpuLadder) -> Result<u32> {
+        Ok(3)
+    }
+
+    fn start_tenant(&self, _tenant: &str, _ladder: GpuLadder, _replicas: u32) -> Result<()> {
         Ok(())
     }
 
@@ -467,7 +471,11 @@ fn use_every_trait(
     let found = devices.enumerate(DeviceFilter::all()).expect("enumerate");
     gpu.stop_tenant("example-tenant", GpuLadder::BestEffort)
         .expect("a tenant leaves the card");
-    gpu.start_tenant("example-tenant", GpuLadder::BestEffort)
+    let replicas = gpu
+        .tenant_replicas("example-tenant", GpuLadder::BestEffort)
+        .unwrap();
+    assert_eq!(replicas, 3);
+    gpu.start_tenant("example-tenant", GpuLadder::BestEffort, replicas)
         .expect("a tenant returns to the card");
     gpu.sunshine_follows(&KernelOwner::Host)
         .expect("Sunshine follows the card");
