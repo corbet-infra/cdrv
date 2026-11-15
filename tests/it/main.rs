@@ -6,10 +6,11 @@ use std::time::Duration;
 
 use cdrv::{
     BalloonStats, BlockDevice, CpuClaim, DeviceAddress, DeviceClass, DeviceFacts, DeviceFilter,
-    Event, EventId, EventLog, ExecResult, GuestAgent, GuestBlock, GuestExec, GuestHealth, GuestOs,
-    HolderId, HostDevices, HostInstances, HostMemory, HostStorage, InstanceClass, InstanceId,
-    InstanceKind, InstanceSpec, InstanceState, LeaseId, MemoryClaim, MemoryFacts, Result,
-    SectorSize, Severity, ShutdownMode, Source, StopMode, Subject, Timestamp, TraceId,
+    Event, EventId, EventLog, ExecResult, GpuLadder, GuestAgent, GuestBlock, GuestExec,
+    GuestHealth, GuestOs, HolderId, HostDevices, HostGpu, HostInstances, HostMemory, HostStorage,
+    InstanceClass, InstanceId, InstanceKind, InstanceSpec, InstanceState, KernelOwner, LeaseId,
+    MemoryClaim, MemoryFacts, Result, SectorSize, Severity, ShutdownMode, Source, StopMode,
+    Subject, Timestamp, TraceId,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -142,6 +143,42 @@ fn every_enum_variant_round_trips() {
     for severity in [Severity::Info, Severity::Warn, Severity::Error] {
         assert_eq!(round_trip(&severity), severity);
     }
+    for ladder in [
+        GpuLadder::Desktop,
+        GpuLadder::Interactive,
+        GpuLadder::BestEffort,
+    ] {
+        assert_eq!(round_trip(&ladder), ladder);
+    }
+    for owner in [
+        KernelOwner::Host,
+        KernelOwner::Guest(InstanceId::from("example-gpu-vm")),
+    ] {
+        assert_eq!(round_trip(&owner), owner);
+    }
+}
+
+#[test]
+fn the_kernel_owner_and_the_ladder_read_as_the_platform_names_them() {
+    let guest = KernelOwner::Guest(InstanceId::from("example-gpu-vm"));
+    assert!(KernelOwner::Host.is_host());
+    assert_eq!(KernelOwner::Host.guest(), None);
+    assert!(!guest.is_host());
+    assert_eq!(
+        guest.guest().map(InstanceId::as_str),
+        Some("example-gpu-vm")
+    );
+    assert_eq!(guest.to_string(), "guest:example-gpu-vm");
+    assert_eq!(KernelOwner::Host.to_string(), "host");
+
+    assert!(GpuLadder::Desktop.priority() > GpuLadder::Interactive.priority());
+    assert!(GpuLadder::Interactive.priority() > GpuLadder::BestEffort.priority());
+    assert_eq!(GpuLadder::Desktop.name(), "gpu-desktop");
+    assert_eq!(GpuLadder::Interactive.to_string(), "gpu-interactive");
+    assert_eq!(
+        serde_json::to_string(&GpuLadder::BestEffort).expect("serialise"),
+        "\"gpu-besteffort\""
+    );
 }
 
 #[test]
@@ -294,6 +331,23 @@ impl HostDevices for FakeDriver {
     }
 }
 
+impl HostGpu for FakeDriver {
+    fn stop_tenant(&self, _tenant: &str, _ladder: GpuLadder) -> Result<()> {
+        Ok(())
+    }
+
+    fn start_tenant(&self, _tenant: &str, _ladder: GpuLadder) -> Result<()> {
+        Ok(())
+    }
+
+    fn sunshine_follows(&self, kernel: &KernelOwner) -> Result<()> {
+        if kernel.is_host() {
+            return Ok(());
+        }
+        Ok(())
+    }
+}
+
 impl HostMemory for FakeDriver {
     fn facts(&self) -> Result<MemoryFacts> {
         Ok(MemoryFacts {
@@ -365,6 +419,7 @@ impl GuestBlock for FakeDriver {
 fn use_every_trait(
     host: &dyn HostInstances,
     devices: &dyn HostDevices,
+    gpu: &dyn HostGpu,
     memory: &dyn HostMemory,
     storage: &dyn HostStorage,
     agent: &dyn GuestAgent,
@@ -372,6 +427,12 @@ fn use_every_trait(
 ) -> usize {
     let instances = host.list().expect("list");
     let found = devices.enumerate(DeviceFilter::all()).expect("enumerate");
+    gpu.stop_tenant("example-tenant", GpuLadder::BestEffort)
+        .expect("a tenant leaves the card");
+    gpu.start_tenant("example-tenant", GpuLadder::BestEffort)
+        .expect("a tenant returns to the card");
+    gpu.sunshine_follows(&KernelOwner::Host)
+        .expect("Sunshine follows the card");
     let _ = memory.facts().expect("facts");
     storage.attach(&instances[0].0, &disk()).expect("attach");
     let _ = agent.health().expect("health");
@@ -385,7 +446,10 @@ fn every_trait_is_object_safe_and_usable_behind_dyn() {
     let fake = FakeDriver {
         state: InstanceState::Running,
     };
-    assert_eq!(use_every_trait(&fake, &fake, &fake, &fake, &fake, &fake), 2);
+    assert_eq!(
+        use_every_trait(&fake, &fake, &fake, &fake, &fake, &fake, &fake),
+        2
+    );
 
     let host: Box<dyn HostInstances> = Box::new(FakeDriver {
         state: InstanceState::Stopped,

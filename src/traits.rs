@@ -6,9 +6,9 @@
 
 use crate::event::Event;
 use crate::types::{
-    BalloonStats, BlockDevice, DeviceAddress, DeviceFacts, DeviceFilter, ExecResult, GuestExec,
-    GuestHealth, InstanceId, InstanceSpec, InstanceState, MemoryFacts, SectorSize, ShutdownMode,
-    StopMode,
+    BalloonStats, BlockDevice, DeviceAddress, DeviceFacts, DeviceFilter, ExecResult, GpuLadder,
+    GuestExec, GuestHealth, InstanceId, InstanceSpec, InstanceState, KernelOwner, MemoryFacts,
+    SectorSize, ShutdownMode, StopMode,
 };
 
 /// The error type every driver method returns.
@@ -59,6 +59,25 @@ pub trait HostDevices {
     /// Reset a device after a guest released it; a failure is reported, never
     /// retried blindly.
     fn reset(&self, dev: &DeviceAddress) -> Result<()>;
+}
+
+/// The host-side GPU platform: the tenants that share the card while the host
+/// owns it, and the Sunshine service that follows the card.
+///
+/// This is not device passthrough (that is [`HostDevices`]): a tenant is a pod
+/// or the desktop session, named as the platform names it.
+pub trait HostGpu {
+    /// Take one host tenant off the card.
+    ///
+    /// A pod is scaled to zero; the desktop session keeps running and only
+    /// releases the card, as the GPU platform requires.
+    fn stop_tenant(&self, tenant: &str, ladder: GpuLadder) -> Result<()>;
+
+    /// Return one host tenant to the card, at its ladder rung.
+    fn start_tenant(&self, tenant: &str, ladder: GpuLadder) -> Result<()>;
+
+    /// Move Sunshine to the kernel that now holds the card.
+    fn sunshine_follows(&self, kernel: &KernelOwner) -> Result<()>;
 }
 
 /// Memory control and reporting for one host.

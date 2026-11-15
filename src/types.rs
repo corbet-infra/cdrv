@@ -218,6 +218,84 @@ pub enum DeviceClass {
     Other,
 }
 
+/// Which kernel currently owns the exclusive card.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KernelOwner {
+    /// The host kernel; its tenants share the card by the ladder.
+    Host,
+    /// One guest kernel; no host tenant may hold the card.
+    Guest(InstanceId),
+}
+
+impl KernelOwner {
+    /// Whether this is the host kernel.
+    #[must_use]
+    pub fn is_host(&self) -> bool {
+        matches!(self, Self::Host)
+    }
+
+    /// The guest instance, when a guest owns the card.
+    #[must_use]
+    pub fn guest(&self) -> Option<&InstanceId> {
+        match self {
+            Self::Host => None,
+            Self::Guest(id) => Some(id),
+        }
+    }
+}
+
+impl fmt::Display for KernelOwner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Host => f.write_str("host"),
+            Self::Guest(id) => write!(f, "guest:{id}"),
+        }
+    }
+}
+
+/// The GPU platform's host-side priority ladder, highest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum GpuLadder {
+    /// `gpu-desktop`: the interactive desktop session.
+    #[serde(rename = "gpu-desktop")]
+    Desktop,
+    /// `gpu-interactive`: latency-sensitive serving tenants.
+    #[serde(rename = "gpu-interactive")]
+    Interactive,
+    /// `gpu-besteffort`: batch and hobby tenants.
+    #[serde(rename = "gpu-besteffort")]
+    BestEffort,
+}
+
+impl GpuLadder {
+    /// The platform `PriorityClass` value of this rung.
+    #[must_use]
+    pub const fn priority(self) -> u32 {
+        match self {
+            Self::Desktop => 1_000_000,
+            Self::Interactive => 1_000,
+            Self::BestEffort => 100,
+        }
+    }
+
+    /// The platform's name for this rung.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Desktop => "gpu-desktop",
+            Self::Interactive => "gpu-interactive",
+            Self::BestEffort => "gpu-besteffort",
+        }
+    }
+}
+
+impl fmt::Display for GpuLadder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
 /// A device's stable name plus the facts a decision needs; no host-specific
 /// extras.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

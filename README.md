@@ -10,9 +10,12 @@ guest-side traits those drivers implement, and the one event envelope.
 - One definition of every value that crosses a component boundary: instance
   identifiers and specs, memory and CPU claims, device and disk facts, observed
   instance states, guest health, and the event envelope.
-- One object-safe host interface (`HostInstances`, `HostDevices`,
-  `HostMemory`, `HostStorage`) and guest interface (`GuestAgent`,
-  `GuestBlock`) per OS driver.
+- One object-safe host interface (`HostInstances`, `HostDevices`, `HostGpu`,
+  `HostMemory`, `HostStorage`) and guest interface (`GuestAgent`, `GuestBlock`)
+  per OS driver.
+- The GPU platform's shared vocabulary: `KernelOwner` (the one kernel that owns
+  the card) and the `GpuLadder` rungs, which a plan and a driver must name the
+  same way.
 - `serde` derives on every data type, so the same values travel as JSON in the
   event stream and the persisted state.
 
@@ -20,8 +23,10 @@ guest-side traits those drivers implement, and the one event envelope.
 
 - contain an implementation: no libvirt, ZFS, systemd, VFIO or sysfs call, and
   no fake except in tests,
-- hold host policy (priority ladders, admission thresholds) or host data (real
-  PCI addresses, serials, hostnames, IPs); tests use synthetic values only,
+- hold host policy (admission thresholds, memory limits) or host data (real
+  PCI addresses, serials, hostnames, IPs); tests use synthetic values only.
+  The ladder rungs are contract vocabulary rather than policy: a plan and a
+  driver have to name them identically,
 - decide anything. Decisions belong to `cdct`; execution belongs to `cwld` and
   the driver crates.
 

@@ -3,9 +3,10 @@
 //!
 //! `cdrv` is deliberately small and stable. It holds no implementation, no
 //! host policy and no host data. Every OS driver (`clnx`, `cbsd`, `cdwn`,
-//! `cwnt`) implements [`HostInstances`], [`HostDevices`], [`HostMemory`],
-//! [`HostStorage`], [`GuestAgent`] and [`GuestBlock`]; the conductor (`cdct`)
-//! and the workload runtime (`cwld`) speak only these types.
+//! `cwnt`) implements [`HostInstances`], [`HostDevices`], [`HostGpu`],
+//! [`HostMemory`], [`HostStorage`], [`GuestAgent`] and [`GuestBlock`]; the
+//! conductor (`cdct`) and the workload runtime (`cwld`) speak only these
+//! types.
 //!
 //! ```
 //! use cdrv::{InstanceId, MemoryClaim, SectorSize};
@@ -23,12 +24,12 @@ pub mod types;
 
 pub use event::{Event, EventId, EventLog, Severity, Source, Subject, TraceId};
 pub use traits::{
-    Error, EventStream, GuestAgent, GuestBlock, HostDevices, HostInstances, HostMemory,
+    Error, EventStream, GuestAgent, GuestBlock, HostDevices, HostGpu, HostInstances, HostMemory,
     HostStorage, Result,
 };
 pub use types::{
     BalloonStats, BlockDevice, CpuClaim, DeviceAddress, DeviceClass, DeviceFacts, DeviceFilter,
-    ExecResult, GuestExec, GuestHealth, GuestOs, HolderId, InstanceClass, InstanceId, InstanceKind,
-    InstanceSpec, InstanceState, LeaseId, MemoryClaim, MemoryFacts, SectorSize, ShutdownMode,
-    StopMode, Timestamp,
+    ExecResult, GpuLadder, GuestExec, GuestHealth, GuestOs, HolderId, InstanceClass, InstanceId,
+    InstanceKind, InstanceSpec, InstanceState, KernelOwner, LeaseId, MemoryClaim, MemoryFacts,
+    SectorSize, ShutdownMode, StopMode, Timestamp,
 };
