@@ -31,5 +31,6 @@ pub use types::{
     BalloonStats, BlockDevice, CpuClaim, DeviceAddress, DeviceClass, DeviceFacts, DeviceFilter,
     ExecChunk, ExecOutcome, ExecResult, ExecStream, GpuLadder, GuestExec, GuestHealth, GuestOs,
     HolderId, InstanceClass, InstanceId, InstanceKind, InstanceSpec, InstanceState, KernelOwner,
-    LeaseId, MemoryClaim, MemoryFacts, Nic, SectorSize, ShutdownMode, Smbios, StopMode, Timestamp,
+    LeaseId, MemoryClaim, MemoryFacts, Nic, RebootAction, SectorSize, ShutdownMode, Smbios,
+    StopMode, Timestamp,
 };

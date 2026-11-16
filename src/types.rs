@@ -422,6 +422,21 @@ pub struct InstanceSpec {
     /// The firmware identity the guest is frozen to, when it must be.
     #[serde(default)]
     pub identity: Option<Smbios>,
+    /// What happens when the guest reboots itself; `None` lets the driver choose (macOS: the
+    /// domain is destroyed, because a macOS restart hangs at the AppleSMC halt, and the caller
+    /// treats the guest's reboot as a shutdown followed by a start).
+    #[serde(default)]
+    pub on_reboot: Option<RebootAction>,
+}
+
+/// What the hypervisor does when the guest reboots itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RebootAction {
+    /// The hypervisor restarts the guest in place.
+    Restart,
+    /// The hypervisor ends the domain; whoever follows it starts it again if it must run.
+    Destroy,
 }
 
 /// A guest network interface.
@@ -433,6 +448,10 @@ pub struct Nic {
     /// default for the guest OS.
     #[serde(default)]
     pub model: Option<String>,
+    /// The host bridge the interface is a tap on (a declared link such as `vms0`); `None`: the
+    /// driver's own network (a user-mode network for libvirt).
+    #[serde(default)]
+    pub bridge: Option<String>,
 }
 
 /// The firmware (SMBIOS) identity an instance presents. A deployment fact

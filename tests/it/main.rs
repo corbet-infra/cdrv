@@ -54,7 +54,9 @@ fn spec() -> InstanceSpec {
         nic: Some(Nic {
             mac: "02:00:00:00:00:01".to_owned(),
             model: None,
+            bridge: None,
         }),
+        on_reboot: None,
         console: true,
         identity: Some(Smbios {
             manufacturer: "Example".to_owned(),
@@ -575,4 +577,27 @@ fn a_host_driver_without_a_device_plugin_refuses_the_restart() {
         .restart_device_plugin()
         .expect_err("the default has no plugin to restart");
     assert!(error.to_string().contains("device plugin"), "{error}");
+}
+
+#[test]
+fn the_reboot_action_and_the_bridge_are_optional_in_old_data_and_round_trip() {
+    let old = json!({"mac": "02:00:00:00:00:01"});
+    let nic: Nic = serde_json::from_value(old).expect("a nic without a bridge");
+    assert_eq!(nic.bridge, None);
+    let bridged = Nic {
+        mac: "02:00:00:00:00:02".to_owned(),
+        model: None,
+        bridge: Some("vms0".to_owned()),
+    };
+    assert_eq!(round_trip(&bridged), bridged);
+    let mut s = spec();
+    s.on_reboot = Some(cdrv::RebootAction::Destroy);
+    assert_eq!(round_trip(&s).on_reboot, Some(cdrv::RebootAction::Destroy));
+    let mut value = serde_json::to_value(spec()).expect("a value");
+    value
+        .as_object_mut()
+        .expect("an object")
+        .remove("on_reboot");
+    let old_spec: InstanceSpec = serde_json::from_value(value).expect("a spec without on_reboot");
+    assert_eq!(old_spec.on_reboot, None);
 }
