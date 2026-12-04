@@ -151,7 +151,7 @@ fn every_enum_variant_round_trips() {
     for source in [
         Source::Cdct,
         Source::Cwld,
-        Source::Cdsk,
+        Source::Czfs,
         Source::Clnx,
         Source::Cbsd,
         Source::Cdwn,

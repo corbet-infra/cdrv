@@ -1,7 +1,7 @@
 # cdrv — the contract for the VM/GPU system
 
 `cdrv` is the shared contract between the conductor (`cdct`), the workload
-runtime (`cwld`), the storage component (`cdsk`) and the OS drivers (`clnx`,
+runtime (`cwld`), the storage component (`czfs`) and the OS drivers (`clnx`,
 `cbsd`, `cdwn`, `cwnt`). It contains shared data types, the host-side and
 guest-side traits those drivers implement, and the one event envelope.
 

@@ -13,7 +13,9 @@ pub enum Source {
     /// The workload runtime.
     Cwld,
     /// The storage component.
-    Cdsk,
+    /// Serialized as "czfs"; "cdsk" (its name until 2026-12-04) is still read.
+    #[serde(alias = "cdsk")]
+    Czfs,
     /// The Linux driver.
     Clnx,
     /// The BSD driver.
